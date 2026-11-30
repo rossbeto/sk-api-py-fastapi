@@ -1,0 +1,109 @@
+# The API family contract (phase 032). Every api-* template implements exactly this; tests/contract/*.hurl checks
+# it against the running image. Change it here first, then the code, then the hurl file.
+openapi: 3.1.0
+info:
+  title: sk-api-py-fastapi
+  version: 0.1.0
+  description: "sk-api-py-fastapi: generated from the skeletons catalog"
+paths:
+  /api/v1/ping:
+    get:
+      operationId: ping
+      summary: Liveness of the API itself (no database)
+      responses:
+        "200":
+          description: pong
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Ping"}
+  /api/v1/items:
+    get:
+      operationId: listItems
+      summary: Items from the database, oldest first
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        "200":
+          description: the first `limit` items
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ItemList"}
+        "422":
+          description: limit is not an integer from 1 to 100
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+        "503":
+          description: the database is not reachable
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness (container and load balancer); never touches the database
+      responses:
+        "200":
+          description: alive
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Status"}
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness; the database answers within 2 s
+      responses:
+        "200":
+          description: ready
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Status"}
+        "503":
+          description: not ready
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+components:
+  schemas:
+    Ping:
+      type: object
+      required: [message, service, version, env]
+      properties:
+        message: {type: string, const: pong}
+        service: {type: string}
+        version: {type: string}
+        env: {type: string, enum: [local, localsim, ci, stg, prod]}
+    Item:
+      type: object
+      required: [id, name, created_at]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+    ItemList:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Item"}
+        count: {type: integer}
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [ok, ready]}
+    Problem:
+      description: RFC 9457 problem details
+      type: object
+      required: [type, title, status]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        instance: {type: string}
+

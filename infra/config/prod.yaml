@@ -1,0 +1,35 @@
+# sk-api-py-fastapi: the `prod` stage (masterplan §6.1). Sizes and protection only; no secrets here.
+# Replace the account ID and the certificate ARN with your own before a real deploy.
+stage: prod
+account: "333333333333"
+region: eu-north-1
+certificate_arn: "arn:aws:acm:eu-north-1:333333333333:certificate/replace-me"
+retain_data: true
+network:
+  cidr: 10.30.0.0/16
+  az_count: 3
+  nat_gateways: 3
+  flow_logs: true
+service:
+  cpu: 512
+  memory_mib: 1024
+  min_count: 2
+  max_count: 6
+  spot: false
+  log_retention_days: 90
+  container_insights: enhanced
+  image_tag: latest
+database:
+  instance_class: m7g.large
+  multi_az: true
+  allocated_storage_gib: 20
+  backup_retention_days: 30
+  deletion_protection: true
+  performance_insights: true
+alarms:
+  enabled: true
+  email: ""
+github:
+  # One GitHub OIDC provider per AWS account: set false where another stage (or anything else) already created it.
+  create_oidc_provider: true
+waf: block

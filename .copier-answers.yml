@@ -1,0 +1,15 @@
+# Changes here will be overwritten by Copier; never edit this file by hand (use `sk update`).
+_commit: 9c4d2d9
+_src_path: /home/administrator/Documents/code/prj_skeleton
+author: the sk-api-py-fastapi authors
+aws_region: eu-north-1
+description: 'sk-api-py-fastapi: generated from the skeletons catalog'
+github_repository: OWNER/sk-api-py-fastapi
+licence: MIT
+package_name: sk_api_py_fastapi
+port_base: 13100
+project_name: sk-api-py-fastapi
+project_slug: sk-api-py-fastapi
+python_version: '3.14'
+template: api-py-fastapi
+

@@ -1,0 +1,9 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+emulator_override.tf
+.emulator/
+.env
+__pycache__/

@@ -1,0 +1,59 @@
+# Local mode (APP_ENV=local): Postgres + a one-shot `migrate` + the app, bound to 127.0.0.1. `make up` / `make down`.
+# APP_PORT / DB_PORT_HOST set to an empty value give ephemeral host ports (used by `make smoke`).
+name: sk-api-py-fastapi
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-app-env: &app-env
+  APP_ENV: local
+  DB_HOST: db
+  DB_PORT: "5432"
+  LOG_FORMAT: json
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: sk_api_py_fastapi
+      POSTGRES_USER: sk_api_py_fastapi
+      # Local only, bound to 127.0.0.1: no password to keep out of the repository.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports: ["127.0.0.1:${DB_PORT_HOST-13132}:5432"]
+    volumes: [db-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sk_api_py_fastapi -d sk_api_py_fastapi"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+
+  # The same image with the `migrate` command: applies the migrations and exits (the app never migrates on start).
+  migrate:
+    image: ${IMAGE:-sk-api-py-fastapi:local}
+    command: ["migrate"]
+    environment: *app-env
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+    mem_limit: 256m
+    <<: *hardening
+
+  app:
+    build:
+      context: .
+      args: {VERSION: "${VERSION:-dev}"}
+    image: ${IMAGE:-sk-api-py-fastapi:local}
+    environment: *app-env
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    ports: ["127.0.0.1:${APP_PORT-13100}:8000"]
+    mem_limit: 256m
+    <<: *hardening
+
+volumes:
+  db-data:
+

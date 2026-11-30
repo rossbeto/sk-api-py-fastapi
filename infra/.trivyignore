@@ -1,0 +1,12 @@
+# Trivy misconfiguration findings accepted for this template, each with its reason (fix before you accept).
+
+# AWS-0053: the application load balancer is public by design (it is the service's entry point).
+AWS-0053
+# AWS-0104: tasks need egress to pull images and call AWS APIs through the NAT gateways; add VPC endpoints and
+# narrow the rule if your service talks to known destinations only.
+AWS-0104
+# AWS-0132: ALB access-log delivery supports only SSE-S3 (not SSE-KMS) on the target bucket.
+AWS-0132
+# AWS-0136: the alarm topic uses the AWS managed key (alias/aws/sns); a customer managed key adds cost and a key
+# policy to maintain for alarm notifications that carry no data.
+AWS-0136

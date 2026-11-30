@@ -1,0 +1,21 @@
+# Installed with `uvx pre-commit install`. Formatting and secrets before every commit.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-yaml
+      - id: detect-private-key
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: terraform-fmt
+        name: terraform fmt
+        entry: scripts/tf.sh terraform fmt -check -recursive
+        language: system
+        pass_filenames: false
+        files: \.(tf|tftest\.hcl)$

@@ -1,0 +1,35 @@
+# sk-api-py-fastapi: the `ci` stage (masterplan §6.1). Sizes and protection only; no secrets here.
+# Replace the account ID and the certificate ARN with your own before a real deploy.
+stage: ci
+account: "111111111111"
+region: eu-north-1
+certificate_arn: ""
+retain_data: false
+network:
+  cidr: 10.10.0.0/16
+  az_count: 2
+  nat_gateways: 1
+  flow_logs: false
+service:
+  cpu: 256
+  memory_mib: 512
+  min_count: 1
+  max_count: 1
+  spot: true
+  log_retention_days: 7
+  container_insights: disabled
+  image_tag: latest
+database:
+  instance_class: t4g.micro
+  multi_az: false
+  allocated_storage_gib: 20
+  backup_retention_days: 1
+  deletion_protection: false
+  performance_insights: false
+alarms:
+  enabled: false
+  email: ""
+github:
+  # One GitHub OIDC provider per AWS account: set false where another stage (or anything else) already created it.
+  create_oidc_provider: true
+waf: "off"

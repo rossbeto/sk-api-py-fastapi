@@ -1,0 +1,28 @@
+# Rules for `make config-check` (scripts/config_check.py; masterplan §5.3, API family contract).
+[layout]
+format = "dotenv"
+deployed = ["ci", "stg", "prod"]
+
+[layout.files]
+local = "config/local.env"
+localsim = "config/localsim.env"
+ci = "config/ci.env"
+stg = "config/stg.env"
+prod = "config/prod.env"
+
+[invariants.deployed]
+LOG_FORMAT = "json"
+DB_SSLMODE = "re:(require|verify-ca|verify-full)"
+DB_PASSWORD = "re:secretsmanager:.+"
+PORT = "8000"
+
+[invariants.localsim]
+DB_PASSWORD = "re:secretsmanager:.+"
+LOG_FORMAT = "json"
+
+[invariants.prod]
+LOG_LEVEL = "re:(INFO|WARNING|ERROR)"
+
+[forbidden]
+deployed = ["localhost", "127.0.0.1"]
+

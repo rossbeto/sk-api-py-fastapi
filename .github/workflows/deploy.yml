@@ -1,0 +1,181 @@
+
+# Promotion pipeline (masterplan §5.4): build the image ONCE, then deploy that same image to ci (every push to
+# main), stg (a v* tag) and prod (after the approval configured on the GitHub Environment "prod").
+#
+# Nothing runs until the repository variable AWS_DEPLOY_ENABLED is "true". Each GitHub Environment (ci, stg, prod)
+# needs the variable AWS_ROLE_ARN (the stage's deploy role, output of infra/) and PUBLIC_BASE_URL (for the smoke
+# test). The roles trust only this repository's workflow running in the matching environment (OIDC: no AWS keys).
+name: deploy
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  # ECR tags are immutable: one tag is one image. The commit SHA is the tag, so the v* tag of a commit that main
+  # already built deploys exactly the image that ci tested.
+  IMAGE_TAG: ${{ github.sha }}
+  SERVICE: sk-api-py-fastapi
+  ALLOW_REAL_AWS: "yes"
+  TF_LOCAL: "1"
+
+jobs:
+  image:
+    if: vars.AWS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: ci
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-north-1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - run: make -C infra setup
+      - name: Shared image repository (idempotent)
+        run: make -C infra deploy-shared-aws
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+      - name: Build and push once
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          if aws ecr describe-images --repository-name "$SERVICE" --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
+            echo "image $IMAGE_TAG already pushed: not rebuilding"
+            exit 0
+          fi
+          docker build --build-arg VERSION="$IMAGE_TAG" -t "$REGISTRY/$SERVICE:$IMAGE_TAG" .
+          docker push "$REGISTRY/$SERVICE:$IMAGE_TAG"
+
+  deploy-ci:
+    needs: image
+    if: vars.AWS_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: ci
+    concurrency:
+      group: deploy-ci
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-north-1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - run: make -C infra setup
+      - name: Migrations (ci) with the tested image
+        id: migrate
+        run: scripts/run-migrations.sh ci "$IMAGE_TAG"
+      - name: Deploy ci with the tested image
+        run: make -C infra deploy-aws STAGE=ci IMAGE_TAG="$IMAGE_TAG"
+      - name: Migrations after the first deploy (ci)
+        if: steps.migrate.outputs.ran != 'true'
+        run: scripts/run-migrations.sh ci "$IMAGE_TAG"
+      - name: Smoke test
+        env:
+          URL: ${{ vars.PUBLIC_BASE_URL }}
+        run: |
+          for _ in $(seq 30); do
+            if curl -fsS "$URL/readyz"; then echo; echo "ci is ready"; exit 0; fi
+            sleep 10
+          done
+          echo "ci did not become ready" >&2
+          exit 1
+
+  deploy-stg:
+    needs: image
+    if: vars.AWS_DEPLOY_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    environment: stg
+    concurrency:
+      group: deploy-stg
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-north-1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - run: make -C infra setup
+      - name: Migrations (stg) with the tested image
+        id: migrate
+        run: scripts/run-migrations.sh stg "$IMAGE_TAG"
+      - name: Deploy stg with the tested image
+        run: make -C infra deploy-aws STAGE=stg IMAGE_TAG="$IMAGE_TAG"
+      - name: Migrations after the first deploy (stg)
+        if: steps.migrate.outputs.ran != 'true'
+        run: scripts/run-migrations.sh stg "$IMAGE_TAG"
+      - name: Smoke test
+        env:
+          URL: ${{ vars.PUBLIC_BASE_URL }}
+        run: |
+          for _ in $(seq 30); do
+            if curl -fsS "$URL/readyz"; then echo; echo "stg is ready"; exit 0; fi
+            sleep 10
+          done
+          echo "stg did not become ready" >&2
+          exit 1
+
+  deploy-prod:
+    needs: deploy-stg
+    if: vars.AWS_DEPLOY_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    environment: prod
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-north-1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - run: make -C infra setup
+      - name: Migrations (prod) with the tested image
+        id: migrate
+        run: scripts/run-migrations.sh prod "$IMAGE_TAG"
+      - name: Deploy prod with the tested image
+        run: make -C infra deploy-aws STAGE=prod IMAGE_TAG="$IMAGE_TAG"
+      - name: Migrations after the first deploy (prod)
+        if: steps.migrate.outputs.ran != 'true'
+        run: scripts/run-migrations.sh prod "$IMAGE_TAG"
+      - name: Smoke test
+        env:
+          URL: ${{ vars.PUBLIC_BASE_URL }}
+        run: |
+          for _ in $(seq 30); do
+            if curl -fsS "$URL/readyz"; then echo; echo "prod is ready"; exit 0; fi
+            sleep 10
+          done
+          echo "prod did not become ready" >&2
+          exit 1
+
+
